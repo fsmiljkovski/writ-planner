@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Writ Planner
 ## Notes: Compare one-time Craftsman's Writs, plan costs and group turn-ins.
-## Version: 0.2.0
+## Version: 0.2.1
 ## Author: fsmiljkovski
 ## IconTexture: Interface\Icons\INV_Misc_Note_01
 ## SavedVariables: WritPlannerDB
