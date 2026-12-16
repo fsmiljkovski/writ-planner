@@ -2,11 +2,11 @@ local _,W=...
 local U=W.ui
 local cols={
     {"label","Writ",175,true},{"item","Required item",175},{"tier","Tier",105},
-    {"level","Lvl",48},{"status","Status",138,true},{"wp","Writ price",100},
+    {"level","Lvl",48},{"zone","Zone",150,true},{"rec","Value",143,true},{"wp","Writ price",100},
     {"ip","Unit price",100},{"gross","Market",100},{"up","Upfront",100,true},
     {"reward","Payout",98},{"net","Net",98},{"rep","Rep",58,true},
-    {"rate","Rep/g",82,true},{"per100","Per 100",100},{"rec","Value",145,true},
-    {"npc","Recipient",145},{"zone","Zone",140,true},{"netRate","Net rep/g",92},
+    {"rate","Rep/g",82,true},{"per100","Per 100",100},{"status","Status",151,true},
+    {"npc","Recipient",145},{"netRate","Net rep/g",92},
     {"expected","Exp. net",100},{"profit","Profit",142},{"grossRate","Mkt rep/g",98},
     {"marketNet","Net market",114},{"marketRate","Net mkt/g",94},{"upRate","Cash rep/g",96},
 }
@@ -31,28 +31,44 @@ local function formatted(x,k)
     if k=="rate" or k:find("Rate") then return W.rate(v) end
     return tostring(v or "?")
 end
-local filters={"All","Completed","Incomplete","Ready","Owned","Profit possible","Known prices","Unknown prices","Level OK","Unavailable","Selected","Excluded"}
-local function matches(x)
+local filters={"All","Completed","Incomplete","Ready","Owned","Expected profit","Known prices","Unknown prices","Level OK","Unavailable","Selected","Excluded"}
+local function matches(x,ignoreZone)
     local db,f,r,s=W.db,U.filter,x.r,x.s
     if db.hideDone and s.done and f~="Completed" then return false end
     if db.hideLocked and not s.eligible and not s.done and f~="Unavailable" then return false end
-    if db.hideUnknown and not x.c.gross and f~="Unknown prices" then return false end
+    if db.hideUnknown and not x.c.up and f~="Unknown prices" then return false end
     if U.tier~="All tiers" and U.tier~=r.tier then return false end
-    if U.zone~="All zones" and x.zone~=U.zone then return false end
+    if not ignoreZone and U.zone~="All zones" and x.zone~=U.zone then return false end
     if U.prof~="All trades" and not r.profession:find(U.prof,1,true) then return false end
     if not x.search:find(U.query,1,true) then return false end
     return f=="All" or (f=="Completed" and s.done) or (f=="Incomplete" and not s.done)
         or (f=="Ready" and s.ready) or (f=="Owned" and (s.owned or s.active))
-        or (f=="Profit possible" and x.c.up and x.reward.max and x.c.up<x.reward.max and s.eligible)
-        or (f=="Known prices" and x.c.gross) or (f=="Unknown prices" and not x.c.gross)
+        or (f=="Expected profit" and x.c.expected and x.c.expected<0 and s.eligible and not W.char.exclude[r.id])
+        or (f=="Known prices" and x.c.up) or (f=="Unknown prices" and not x.c.up)
         or (f=="Level OK" and W.model.ctx.level>=r.level) or (f=="Unavailable" and not s.eligible)
         or (f=="Selected" and W.char.selected[r.id]) or (f=="Excluded" and W.char.exclude[r.id])
 end
-local function sorted()
+function U.sortColumn(key)
+    local db=W.db
+    if key=="zone" then
+        db.zoneDesc=db.sort=="zone" and not db.zoneDesc or false
+        db.byZone,db.sort,db.desc=true,"zone",db.zoneDesc
+    else
+        if db.sort==key then db.desc=not db.desc
+        else db.sort,db.desc=key,key=="rate" or key=="rep" end
+    end
+    U.page=1
+end
+function U.sorted()
     local out={}
     for _,x in ipairs(W.model.rows) do if matches(x) then out[#out+1]=x end end
     local db=W.db
     table.sort(out,function(a,b)
+        if (db.byZone or db.sort=="zone") and a.zone~=b.zone then
+            if db.zoneDesc then return a.zone>b.zone end
+            return a.zone<b.zone
+        end
+        if db.sort=="rec" or db.sort=="zone" then return W.valueBefore(a,b,db.sort=="rec" and db.desc) end
         local l,r=value(a,db.sort),value(b,db.sort)
         if l==r then return a.r.id<b.r.id end
         if l==nil then return false elseif r==nil then return true end
@@ -65,11 +81,32 @@ function U.clearFilters()
     U.filter,U.query,U.tier,U.zone,U.prof="All","","All tiers","All zones","All trades"
     U.search:SetText(""); U.page=1; U.colPage=1
 end
-local function zones()
-    local z={}
-    for _,a in pairs(W.maps) do z[#z+1]=a[1] end
-    table.sort(z); table.insert(z,1,"All zones")
-    return z
+function U.chooseZone()
+    local z,counts={},{}
+    for _,x in ipairs(W.model.rows) do
+        if matches(x,true) then
+            if not counts[x.zone] then z[#z+1]=x.zone end
+            counts[x.zone]=(counts[x.zone] or 0)+1
+        end
+    end
+    table.sort(z)
+    local function choose(name)
+        U.zonePicker=nil; U.zone=name; U.page=1
+        W.db.sort,W.db.desc="rec",false
+        W.draw()
+    end
+    U.text(22,101,U.w-328,"Zones    /    Writs matching your other filters",U.gold,15)
+    U.action(U.w-269,99,119,"All zones",function() choose("All zones") end)
+    U.action(U.w-143,99,121,"Cancel",function() U.zonePicker=nil; U.page=1; W.draw() end)
+    local width=(U.w-37)/3
+    local first,last=U.pager(math.ceil(#z/3),147,35,"rows of zones")
+    if #z==0 then U.text(23,155,U.w-46,"No matches. Clear the other filters to see more zones.",U.muted) end
+    for i=1+3*(first-1),math.min(#z,last*3) do
+        local name=z[i]
+        local y=147+(math.floor((i-1)/3)-first+1)*35
+        U.btn(22+(i-1)%3*width,y,width-7,name.."   ("..counts[name]..")",function() choose(name) end,
+            "Show only "..name..", best value first",name==U.zone,30,nil,"LEFT")
+    end
 end
 local function layout()
     local sets={{}}
@@ -89,7 +126,7 @@ local function layout()
 end
 function U.browse()
     local db,w=W.db,U.w
-    local list=sorted()
+    local list=U.sorted()
     local active,pages=layout()
     U.search:Show()
     U.action(246,101,65,"Search",function() U.query=U.search:GetText():lower(); U.page=1; W.draw() end,"Search writs, items, recipients, zones or IDs. Enter applies.")
@@ -97,18 +134,23 @@ function U.browse()
     U.cycle(438,101,145,filters,"filter",U,W.draw)
     U.action(589,101,70,"Clear",function() U.clearFilters(); W.draw() end)
     U.action(w-150,101,128,"Columns",function() U.columns=true; W.draw() end)
-    U.cycle(22,134,179,zones(),"zone",U,W.draw)
+    U.action(22,134,179,U.zone.."  >",function() U.zonePicker=true; U.page=1; W.draw() end,"Choose a zone by its remaining count")
     U.cycle(207,134,157,{"All trades","Alchemy","Blacksmithing","Engineering","Leatherworking","Tailoring"},"prof",U,W.draw)
     U.action(372,134,120,"Fields "..U.colPage.."/"..pages,function() U.colPage=U.colPage%pages+1; W.draw() end,"Next set of visible columns")
+    local grouped=db.byZone or db.sort=="zone"
+    U.btn(499,134,math.min(138,w-706),grouped and "Ungroup" or "Group zones",function()
+        db.byZone=not grouped
+        if db.sort=="zone" then db.sort,db.desc="rec",false end
+        U.page=1; W.draw()
+    end,"Keep each zone together while sorting another column. Ungroup for a global sort.",grouped)
     U.btn(w-202,134,180,"Plan  ("..W.model.total.count..")",function() U.open(3) end,nil,true)
     U.rect(22,170,w-44,26,U.line)
     local left=83
     for _,col in ipairs(active) do
         local key=col[1]
-        U.btn(left,170,col[3]-1,col[2]..(db.sort==key and (db.desc and " -" or " +") or ""),function()
-            if db.sort==key then db.desc=not db.desc else db.sort=key; db.desc=key=="rate" or key=="rep" end
-            U.page=1; W.draw()
-        end,"Sort by "..col[2],nil,25,U.gold,"LEFT")
+        U.btn(left,170,col[3]-1,col[2]..(key=="zone" and grouped and (db.zoneDesc and " Z-A" or " A-Z") or db.sort==key and (db.desc and " -" or " +") or ""),function()
+            U.sortColumn(key); W.draw()
+        end,key=="zone" and "Group by zone, best value first. Click again for Z to A." or key=="rec" and "Best value first. Click again to reverse." or "Sort by "..col[2],nil,25,U.gold,"LEFT")
         left=left+col[3]
     end
     local first,last=U.pager(#list,198,31,"writs")
@@ -198,6 +240,10 @@ function U.details()
     end,"Cycle Auto, completed, incomplete. A confirmed turn-in cannot be reopened.")
     button(3,405,"Reset status",function() W.char.override[id]=nil; U.change() end)
     button(4,405,"Correct stop",function() fix(id) end)
-    U.text(23,441,w-48,"Objectives checked with "..r.proof.."   /   "..r.source.."   /   Bring the writ if the quest still requires it.",U.muted,11)
+    local lim=W.priceLimit(x,W.db.minRate)
+    local info=lim and ("At "..W.db.minRate.." rep/g    Max writ "..(lim.max and lim.max<0 and "none" or U.coin(lim.max))
+        .."    /    "..lim.text..(lim.margin and (" by "..U.coin(math.abs(lim.margin))) or "")) or ("Objective checked with "..r.proof)
+    U.text(23,440,w-192,info,U.teal,12)
+    U.action(w-162,439,140,"Buy or craft",function() U.craftID=id; W.draw() end)
     U.text(23,464,w-48,"Expected net market  "..U.coin(c.marketExpected).."   /   Expected payout minus cash  "..U.coin(c.expected and -c.expected).."   /   "..(s.done and "Already completed on this character." or x.continent),U.muted,11)
 end

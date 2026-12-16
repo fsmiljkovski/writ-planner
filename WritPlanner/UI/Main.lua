@@ -1,6 +1,6 @@
 local _,W=...
 local U=W.ui
-local tabs={"Overview","All Writs","Planner","Delivery","Settings"}
+local tabs={"Overview","All Writs","Planner","Delivery","Settings","Compare","Milestones","Shopping"}
 local function bounds()
     return UIParent:GetWidth(),UIParent:GetHeight()
 end
@@ -36,12 +36,14 @@ function W.draw()
     U.text(208,16,w-360,state.."   /   "..m.known.."/"..#m.rows.." priced   /   "..W.db.mode.."   /   "..W.db.inventory,U.muted,12)
     U.action(w-152,14,89,"Refresh",function() W.AH.invalidate(); W.Character.cachedRank=nil; U.change() end,"Refresh inventory, quests and Auctionator prices")
     U.btn(w-56,14,34,"X",function() U.frame:Hide() end,"Close",false,26,U.gold)
-    local width=(w-38)/5
-    for i,name in ipairs(tabs) do U.btn(22+(i-1)*width,52,width-6,name,function() U.open(i) end,nil,U.tab==i,31) end
+    local width=(w-38)/#tabs
+    for j,i in ipairs({1,2,3,6,7,8,4,5}) do U.btn(22+(j-1)*width,52,width-6,tabs[i],function() U.open(i) end,nil,U.tab==i,31) end
     U.rect(22,90,w-44,1,U.line)
-    if U.detail then U.details()
+    if U.craftID then U.crafting()
+    elseif U.zonePicker then U.chooseZone()
+    elseif U.detail then U.details()
     elseif U.columns then U.preferences()
-    else ({U.overview,U.browse,U.planner,U.delivery,U.settings})[U.tab]() end
+    else ({U.overview,U.browse,U.planner,U.delivery,U.settings,U.compare,U.milestones,U.shopping})[U.tab]() end
     U.rect(22,h-38,w-44,1,U.line)
     local bank=m.ctx.cached and ("Cached bank "..(W.try(date,"%d %b %H:%M",m.ctx.cached) or "").."   /   ") or ""
     local msg=bank.."AH estimates only. Check stock and prices before buying.    ? = unknown"
@@ -93,6 +95,6 @@ function W.open(command)
     W.status=nil
     W.refresh()
     U.frame:Show()
-    local tab=({settings=5,planner=3,delivery=4,all=2,overview=1})[command]
+    local tab=({settings=5,compare=6,milestones=7,shopping=8,planner=3,delivery=4,all=2,overview=1})[command]
     if tab then U.open(tab) else W.draw() end
 end

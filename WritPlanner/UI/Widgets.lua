@@ -73,7 +73,7 @@ function U.icon(x,y,id,size)
     local f=U.btn(x,y,size,"",function()
         if link and IsShiftKeyDown() and ChatEdit_InsertLink then ChatEdit_InsertLink(link)
         elseif link and SetItemRef then SetItemRef("item:"..id,link,"LeftButton")
-        else W.note(W.itemNames[id].."  #"..id) end
+        else W.note((W.itemNames[id] or "Item").."  #"..id) end
     end,"Item #"..id,nil,size)
     f.icon:SetTexture(icon or 134400); f.icon:Show(); f.item=id
 end
@@ -86,7 +86,7 @@ function U.coin(n) return W.money(n,W.db.currency) end
 function U.reset()
     for k,pool in pairs(U.pool) do for i=1,(U.used[k] or 0) do pool[i]:Hide() end end
     U.used={}
-    if U.tab~=2 or U.detail or U.columns then U.search:Hide() end
+    if U.tab~=2 or U.detail or U.columns or U.zonePicker then U.search:Hide() end
     U.pages=1
 end
 function U.pager(count,y,step,noun)
@@ -106,7 +106,8 @@ function U.change()
 end
 function U.open(tab)
     W.status=nil; U.tab=tab; U.detail=nil; U.page=1; U.columns=nil
-    W.job=nil
+    U.craftID=nil; U.zonePicker=nil; U.zoneFocus=nil
+    W.job=nil; W.analysisError=nil
     W.draw()
 end
 function U.show(id)

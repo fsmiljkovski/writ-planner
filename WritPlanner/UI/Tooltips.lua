@@ -36,7 +36,12 @@ local function add(tip,id)
     line("Writ / item each",money(row.wp.value).." / "..money(row.ip.value))
     line("Market / upfront",money(c.gross).." / "..money(c.up))
     line("Expected payout / net",money(row.reward.avg).." / "..money(c.expected))
-    line("Upfront rep/g",W.rate(c.upRate))
+    line("Market / upfront rep/g",W.rate(c.grossRate).." / "..W.rate(c.upRate))
+    local lim=W.priceLimit(row,W.db.minRate)
+    if lim then
+        line("Max writ at "..W.db.minRate.." rep/g",lim.max and lim.max<0 and "None" or money(lim.max))
+        line(lim.text,lim.margin and money(math.abs(lim.margin)) or "")
+    end
     line("Writ / item source",row.wp.source.." / "..row.ip.source)
     tip:AddLine(row.npc.."  /  "..row.zone,0.87,0.87,0.87,true)
 end
