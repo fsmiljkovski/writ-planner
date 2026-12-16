@@ -1,5 +1,5 @@
 local _, W = ...
-W.version = "0.1.0"
+W.version = "0.2.0"
 W.dataVersion = "2026-12-16.1"
 W.tiers = {"Journeyman", "Expert", "Artisan"}
 -- Only published upper bounds are known. No lower bound or prior mean.
@@ -9,8 +9,8 @@ W.rewards = {
     Artisan = {rep=300, level=35, pouch=284586, max=60000},
 }
 W.factions = {
-    Alliance = {id=2586, name="Azeroth Commerce Authority", special=100362, prerequisite=100360, contact="Marcy Baker"},
-    Horde = {id=2587, name="Durotar Supply and Logistics", special=100363, prerequisite=100361, contact="Dokimi"},
+    Alliance = {id=2586, name="Azeroth Commerce Authority", special=100362, prerequisite=100360, contact="Marcy Baker", zone="Redridge Mountains", continent="Eastern Kingdoms", coords="9.7, 70.9"},
+    Horde = {id=2587, name="Durotar Supply and Logistics", special=100363, prerequisite=100361, contact="Dokimi", zone="The Barrens", continent="Kalimdor", coords="50.1, 29.4"},
 }
 W.standings = {
     {"Hated",-42000}, {"Hostile",-6000}, {"Unfriendly",-3000}, {"Neutral",0},

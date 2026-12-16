@@ -58,7 +58,7 @@ function C.special(f)
         if o.numRequired==3 and W.int(o.numFulfilled,0,3) then done=o.numFulfilled end
     end
     if done==nil then return {text="Accepted, progress unknown"} end
-    return {text=done.."/3 accepted at "..f.contact,need=3-done,rep=4000}
+    return {text=done.."/3 at "..f.contact,need=3-done,rep=4000,returnTo=f}
 end
 function C.inventory(c,mode,open)
     local count=(C_Item and C_Item.GetItemCount) or GetItemCount
@@ -109,6 +109,7 @@ function C.read(db,c)
     local f=W.try(UnitFactionGroup,"player")
     local ctx={faction=f,level=W.try(UnitLevel,"player") or 0,gold=W.try(GetMoney),info=W.factions[f]}
     ctx.stock,ctx.bags,ctx.inventoryOK=C.inventory(c,db.bank,W.bankOpen)
+    W.applyPending(c,ctx)
     ctx.rep=c.rep or C.readRep(ctx.info)
     ctx.rank=c.rank or C.rank()
     ctx.special=C.special(ctx.info)

@@ -53,13 +53,26 @@ function U.settings()
             if txt=="RESET" then W.resetPreferences(); U.applySize(); return true end
         end)
     end)
-    U.text(24,342,w-48,"Coin Pouches    /    Record the exact amount after opening one pouch. Expected costs need a sample.",U.gold)
+    U.action(22,341,139,db.minRate.." rep/g",function()
+        W.prompt("Minimum upfront rep/g for writ price limits (1 to 100000)",tostring(db.minRate),function(s)
+            if W.int(tonumber(s),1,100000) then db.minRate=tonumber(s); return true end
+        end)
+    end,"Set the target used for maximum purchase prices.")
+    U.btn(167,341,144,db.detect and "Detect pouches" or "Manual pouches",function()
+        db.detect=not db.detect; W.pouches.reset(); U.change()
+    end,"Detect one pouch at a time. Confirm uncertain gold changes here.",db.detect)
+    local pending=W.pouches.queue[1]
+    if pending then
+        U.text(322,343,w-533,pending.tier.."   "..U.coin(pending.amount).." ?",U.gold)
+        U.action(w-207,341,90,"Confirm",function() W.pouches.review(true); U.change() end)
+        U.action(w-110,341,88,"Dismiss",function() W.pouches.review(false); W.draw() end)
+    else U.text(322,343,w-350,"Coin Pouches    /    Record only payouts that were not detected.",U.gold,11) end
     for i,tier in ipairs(W.tiers) do
         local y=370+33*(i-1)
         local r=W.reward(db,tier,db.mode)
         U.rect(22,y,w-44,31)
         U.text(30,y+4,105,tier,U.ink)
-        U.text(143,y+4,w-330,"n="..r.n.."    avg "..U.coin(r.avg).."    observed "..U.coin(r.low).." - "..U.coin(r.high).."    cap "..U.coin(r.max),U.muted)
+        U.text(143,y+4,w-330,r.n.." ("..r.sample..")   avg "..U.coin(r.avg).. "    range "..U.coin(r.low).." - "..U.coin(r.high).."    cap "..U.coin(r.max),U.muted,11)
         U.action(w-172,y+2,83,"Record",function()
             W.prompt(tier.."   /   Payout in gold or coins, e.g. 54s 23c","",function(txt)
                 return W.observe(db,tier,W.parseMoney(txt))

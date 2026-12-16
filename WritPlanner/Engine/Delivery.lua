@@ -56,3 +56,31 @@ function W.pin(d)
     end
     return false,"Pin unavailable. "..d.name.." at "..W.coords(d)..". Try TomTom."
 end
+-- Zone counts describe only outstanding writs. The bonus quest is listed separately.
+function W.zoneGroups(rows,currentMap)
+    local groups,lookup={},{}
+    for _,x in ipairs(rows) do
+        local g=lookup[x.zone]
+        if not g then
+            g={zone=x.zone,continent=x.continent,rows={},rep=0,ready=0,stops=0,seen={}}
+            groups[#groups+1]=g; lookup[x.zone]=g
+        end
+        local id=x.stop and (x.stop.id or x.stop.name) or x.r.id
+        if not g.seen[id] then g.seen[id]=true; g.stops=g.stops+1 end
+        g.rows[#g.rows+1]=x; g.rep=g.rep+x.rep
+        if x.s.ready then g.ready=g.ready+1 end
+    end
+    local here=W.maps[currentMap]
+    table.sort(groups,function(a,b)
+        if here and (a.zone==here[1] or b.zone==here[1]) and a.zone~=b.zone then return a.zone==here[1] end
+        if #a.rows~=#b.rows then return #a.rows>#b.rows end
+        return a.zone<b.zone
+    end)
+    for _,g in ipairs(groups) do
+        table.sort(g.rows,function(a,b)
+            if a.npc~=b.npc then return a.npc<b.npc end
+            return W.valueBefore(a,b)
+        end)
+    end
+    return groups,lookup
+end

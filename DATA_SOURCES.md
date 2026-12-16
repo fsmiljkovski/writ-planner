@@ -37,3 +37,8 @@ The installed [Auctionator](https://www.curseforge.com/wow/addons/auctionator) b
 The client probes C_QuestLog completion, log index, readiness and objectives, C_Item counts, C_Reputation standing, C_Traits and native map APIs. Narrow legacy fallbacks are included. See the [WoW API reference](https://warcraft.wiki.gg/wiki/World_of_Warcraft_API). A slash command remains available if an optional provider is missing.
 
 For behavior comparisons only, reviewed listings for [Craftsman Forever](https://www.curseforge.com/wow/addons/craftsmanforever), [WritHelper](https://www.curseforge.com/wow/addons/writhelper), [WritPath](https://www.curseforge.com/wow/addons/writpath), [Writ Market Helper](https://www.curseforge.com/wow/addons/writ-market-helper) and [Writ Scout](https://www.curseforge.com/wow/addons/writ-scout). No code or data from these listings was included.
+## 0.2.0 additions
+
+[Special Deliveries](https://wowfwiki.com/wiki/Special_Deliveries) and [the quest and its faction counterpart](https://zephras.com/forever/enUS/quest/100362/) identify the separate camp return to Marcy Baker or Dokimi. Approximate coordinates are for orientation.
+
+The character's open profession book supplies learned recipes and [recipe schematics](https://wowlua.dev/api/C_TradeSkillUI/GetRecipeSchematic). Use the minimum output and only [required reagent slots](https://braden1996.github.io/wow-forever-luau-types/api/structures/CraftingReagentSlotSchematic/) with one unambiguous item. No recipe contents are shipped. The pouch observer uses local bag and money events and an optional secure post-hook. Its client behavior is still subject to live verification.

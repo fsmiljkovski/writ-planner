@@ -7,9 +7,9 @@ function W.profit(cost,r)
     if not cost then return "Unknown" end
     if r.min and r.min>cost then return "Guaranteed profit" end
     if r.avg and r.avg>cost then return "Expected profit" end
-    if r.max and r.max>cost then return "Potential profit" end
     if r.avg and r.avg<cost then return "Expected loss" end
     if r.avg==cost then return "Break-even" end
+    if r.max and r.max>cost then return "Potential profit" end
     return "Unknown"
 end
 -- 'have' may already have been allocated to another writ in this basket.
@@ -46,7 +46,8 @@ end
 function W.totals(rows,ctx,policy)
     local a={count=0,up=0,writ=0,goods=0,gross=0,reward=0,estimate=0,rep=0,missing=0,owned=0,
         stale=0,manual=0,unknown=0,unknownReward=0,zones=0,stops=0,lines={},shopping={},quality={}}
-    local stock,seen,stops,zones=W.copy(ctx.stock),{},{},{}
+    local stock,seen,stops,zones,continents=W.copy(ctx.stock),{},{},{},{}
+    a.continents=0
     local function add(id,n,kind)
         if n==0 then return end
         local x=a.shopping[id] or {id=id,qty=0,kind=kind}
@@ -76,13 +77,26 @@ function W.totals(rows,ctx,policy)
             add(r.item,c.mi,"Items")
             local d=row.stop
             if d then
-                local key=d.id or d.name
+                local key=tostring(d.map).."/"..tostring(d.id or d.name)
                 if key and not stops[key] then a.stops=a.stops+1; stops[key]=true end
-                if d.map and not zones[d.map] then a.zones=a.zones+1; zones[d.map]=true end
+                local zone=d.map or row.zone
+                if zone and not zones[zone] then a.zones=a.zones+1; zones[zone]=true end
+                if row.zone then zones[row.zone]=true end
+                if row.continent then continents[row.continent]=true end
             end
         end
     end
     a.bonus=W.bonus(ctx.special,a.count)
+    if a.bonus>0 then
+        local f=ctx.special.returnTo or ctx.info
+        a.returnTo=f or {contact="Quest giver",zone="Check quest log"}
+        a.stops=a.stops+1
+        if f then
+            if f.zone and not zones[f.zone] then a.zones=a.zones+1 end
+            if f.continent then continents[f.continent]=true end
+        end
+    end
+    for _ in pairs(continents) do a.continents=a.continents+1 end
     a.raw=a.rep+a.bonus
     a.rep=math.min(a.raw,ctx.cap or 84000)
     a.net=sub(a.up,a.reward)
@@ -99,12 +113,12 @@ function W.shopping(a,kind)
     return out,table.concat(lines,"\n")
 end
 W.colors={["Excellent value"]="63eca1",["Good value"]="aeec8b",["Average value"]="f2dc83",
-    ["Poor value"]="ff8681",Expensive="ffab67",["Potentially profitable"]="78bdff",
+    ["Poor value"]="ff8681",Expensive="ffab67",["Expected profit"]="78bdff",["Guaranteed profit"]="78bdff",
     ["Ready to complete"]="66dfce",["Missing pricing data"]="e5b97f"}
 function W.recommend(rows,opt)
     local pool={}
     for _,x in ipairs(rows) do
-        if x.s.eligible and x.c.basis and not opt.exclude[x.r.id] and (not opt.budget or x.c.up and x.c.up<=opt.budget) then
+        if x.s.eligible and x.c.basis and x.c.up and not opt.exclude[x.r.id] and (not opt.budget or x.c.up and x.c.up<=opt.budget) then
             local benefit=math.min(x.rep,opt.goal and opt.goal>0 and opt.goal or x.rep)
             local cost=x.c.modeNet or x.c.basis
             -- If no supported estimate exists use the selected cost before payouts.
@@ -131,7 +145,7 @@ function W.recommend(rows,opt)
         elseif not c.basis or not c.up then text="Missing pricing data"
         elseif opt.budget and c.up>opt.budget then text,why="Unavailable","Above upfront budget"
         elseif x.s.ready or x.s.status=="Ready to accept" then text="Ready to complete"
-        elseif c.profit=="Expected profit" or c.profit=="Guaranteed profit" then text="Potentially profitable"
+        elseif c.profit=="Expected profit" or c.profit=="Guaranteed profit" then text=c.profit
         elseif not p then text="Unavailable"
         elseif p<opt.top then text="Excellent value"
         elseif p<35 then text="Good value"
@@ -142,4 +156,33 @@ function W.recommend(rows,opt)
             ..(c.modeNet and x.reward.confidence or "No payout estimate, using cost.")..(c.stale and " Stale quote." or "")))
             or (opt.exclude[x.r.id] and "Excluded by you" or x.s.status)
     end
+end
+-- These ranks drive both the table and the zone checklist. Labels are display text.
+local rank={["Ready to complete"]=1,["Guaranteed profit"]=2,["Expected profit"]=3,
+    ["Excellent value"]=4,["Good value"]=5,["Average value"]=6,Expensive=7,["Poor value"]=8,
+    ["Missing pricing data"]=9,Unavailable=10,Completed=11}
+function W.valueBefore(a,b,reverse)
+    local x,y=rank[a.rec] or 12,rank[b.rec] or 12
+    if x~=y then
+        if reverse and x<9 and y<9 then return x>y end
+        return x<y
+    end
+    x,y=a.score or math.huge,b.score or math.huge
+    if x~=y then
+        if reverse then return x>y end
+        return x<y
+    end
+    return a.r.id<b.r.id
+end
+function W.priceLimit(row,rate)
+    local c=row.c
+    if not row.s.eligible or c.mw==0 or not W.int(rate,1,100000) then return end
+    local limit={total=math.floor(row.rep*10000/rate)}
+    if not c.goods then limit.text="Missing item price"; return limit end
+    limit.max=limit.total-c.goods
+    if limit.max<0 then limit.text="Items exceed target"; return limit end
+    if not row.wp.value then limit.text="Writ price unknown"; return limit end
+    limit.margin=limit.max-row.wp.value
+    limit.text=limit.margin<0 and "Over limit" or (c.stale and "Check stale price" or "Within limit")
+    return limit
 end

@@ -5,61 +5,79 @@ local function repLabel(n)
     local name,progress,total=W.standing(n)
     return name..(total and ("  "..progress.."/"..total) or "")
 end
-local function valueSort(a,b)
-    if a.s.ready~=b.s.ready then return a.s.ready end
-    if a.score~=b.score then return (a.score or math.huge)<(b.score or math.huge) end
-    return a.r.id<b.r.id
-end
 function U.overview()
     local m,w,h=W.model,U.w,U.h
     local ctx=m.ctx
-    local name,progress,total,nextName=W.standing(ctx.rep)
-    U.text(23,98,w-375,ctx.info and ctx.info.name or "Faction unknown",U.gold,16)
-    U.text(w-350,98,325,repLabel(ctx.rep),U.ink,14,"RIGHT")
-    U.rect(23,128,w-46,6,U.line)
-    if ctx.rep and (not total or progress>0) then U.rect(23,128,(w-46)*(total and progress/total or 1),6,"4dc6af") end
+    local _,progress,total,nextName=W.standing(ctx.rep)
+    U.text(23,97,w-350,ctx.info and ctx.info.name or "Faction unknown",U.gold,16)
+    U.text(w-345,97,320,repLabel(ctx.rep),U.ink,14,"RIGHT")
+    U.rect(23,125,w-46,6,U.line)
+    if ctx.rep and (not total or progress>0) then U.rect(23,125,(w-46)*(total and progress/total or 1),6,"4dc6af") end
     local step=(w-36)/4
-    U.cardText(22,147,step-8,78,"COMPLETED",m.done.." / "..#m.rows,(#m.rows-m.done).." remaining")
-    U.cardText(22+step,147,step-8,78,"ELIGIBLE",m.eligible.." writs","+"..math.min(ctx.cap,m.remaining).." rep before bonus",U.teal)
-    U.cardText(22+2*step,147,step-8,78,"READY TO DELIVER",m.ready,"Accepted and ready")
-    U.cardText(22+3*step,147,step-8,78,"POSSIBLE PROFIT",m.potential,"Based on payout ceiling","8fc5ff")
-    U.rect(22,236,w-44,88)
-    U.text(35,241,w-220,nextName and ("Cheapest upfront to "..nextName.."   /   +"..(total-progress).." needed") or (ctx.rep and "Exalted" or "Current reputation unknown"),U.gold,14)
+    U.cardText(22,140,step-8,77,"ONE-TIME WRITS",m.done.." / "..#m.rows,m.left.." remaining")
+    U.cardText(22+step,140,step-8,77,"ELIGIBLE",m.usable.." writs","Up to +"..m.available.." rep",U.teal)
+    U.cardText(22+2*step,140,step-8,77,"READY TO TURN IN",m.ready,m.owned.." need no purchases")
+    U.cardText(22+3*step,140,step-8,77,"EXPECTED PROFIT",m.profitable.." writs","Based on pouch samples","8fc5ff")
+    U.rect(22,225,w-44,72)
+    U.text(32,228,w-209,nextName and (nextName.."   /   +"..(total-progress).." needed") or (ctx.rep and "Exalted" or "Current reputation unknown"),U.gold,14)
     local p=W.preview
     if not p and not W.job then W.solve(true); p=W.preview end
     local info="Calculating..."
     if p then
         local t=p.total
-        info=p.error or p.report.reason or (t.count.." writs   /   "..U.coin(t.up).." upfront   /   "..U.coin(t.reward).." payout   /   "..U.coin(t.net).." net")
+        info=p.error or p.report.reason or (t.count.." writs   /   "..U.coin(t.up).." upfront   /   "..U.coin(t.expected).." expected net")
     end
-    U.text(35,267,w-235,info,U.ink)
-    U.text(35,293,w-70,"Special Deliveries    "..ctx.special.text.."    /    +4,000 once for 3 writs"..(p and p.total and p.total.bonus>0 and "    /    Included" or ""),U.muted)
-    U.btn(w-185,250,148,"Plan next standing",function()
+    U.text(32,250,w-210,info,U.ink)
+    U.text(32,272,w-65,"Special Deliveries    "..ctx.special.text.."    /    +4,000 once for 3 writs"..(p and p.total and p.total.bonus>0 and "    /    Return included" or ""),U.muted)
+    U.btn(w-175,237,141,"Next standing",function()
         W.db.objective,W.db.target,W.db.inventory="Upfront","Next","Include"
         U.open(3); W.refresh(); W.solve(false); W.draw()
-    end,"Uses your budget, exclusions and locks. Preview omits locks.",true)
-    U.text(22,336,w-300,"Ready now & best value",U.gold,15)
-    U.action(w-282,334,122,"Profit possible",function() U.clearFilters(); U.filter="Profit possible"; U.open(2) end)
-    U.action(w-153,334,131,"Browse all",function() U.clearFilters(); U.open(2) end)
-    local rows={}
-    for _,x in ipairs(m.rows) do if x.s.eligible and (x.score or x.s.ready) and not W.char.exclude[x.r.id] then rows[#rows+1]=x end end
-    table.sort(rows,valueSort)
-    if #rows==0 then
-        U.text(25,375,w-50,m.eligible==0 and "No eligible writs. Check level, completion and faction in All Writs." or "Scan with Auctionator and refresh, or set prices under All Writs.",U.muted)
+    end,"Cheapest cash plan including purchases, exclusions and locks.",true)
+    local unit=(w-37)/5
+    local function quick(i,label,fn,tip) U.action(22+i*unit,305,unit-7,label,fn,tip) end
+    quick(0,"Spend budget",function()
+        W.db.objective,W.db.inventory="Budget","Include"
+        U.open(3); W.refresh()
+        if W.model.opt.budget then W.solve(false); W.draw()
+        else U.budget() end
+    end)
+    quick(1,"Show profitable",function() U.clearFilters(); U.filter="Expected profit"; U.open(2) end)
+    quick(2,"Complete owned",function()
+        local list={}
+        for _,x in ipairs(m.rows) do
+            if x.s.eligible and not W.char.exclude[x.r.id] and (x.c.up==0 or m.opt.lock[x.r.id]) then list[#list+1]=x end
+        end
+        if #list==0 then return W.message("No eligible writs with zero upfront cost.") end
+        W.usePlan(list); U.open(3)
+    end,"Plan zero-cash writs plus your existing locks and recorded purchases.")
+    quick(3,"Shopping list",function() U.open(8) end)
+    quick(4,"By zone",function() U.clearFilters(); W.db.sort="rate"; U.sortColumn("zone"); U.open(2) end)
+    U.text(23,338,w-46,"Ready & best value    /    "..m.missing.." missing prices    /    "..m.stale.." stale    /    "..(m.oldest and ("Oldest needed quote "..m.oldest.."d") or "Quote ages unknown"),U.muted)
+    U.text(27,362,w-606,"WRIT",U.gold,11)
+    for _,v in ipairs({{567,"REP"},{505,"UPFRONT"},{389,"EXP. NET"},{274,"REP/G"},{175,"VALUE"}}) do
+        U.text(w-v[1],362,132,v[2],U.gold,11)
     end
-    for i=1,math.min(#rows,math.floor((h-412)/31)) do
-        local x,y=rows[i],367+(i-1)*31
-        local id=x.r.id
-        U.rect(22,y,w-44,29)
-        U.icon(27,y+4,id,21)
-        U.btn(54,y,w-560,x.r.label,function() U.show(id) end,x.r.name.."\n"..x.why,nil,29,U.ink,"LEFT")
-        U.text(w-500,y+3,72,"+"..x.rep,U.teal)
-        U.text(w-426,y+3,120,U.coin(x.c.up),U.ink)
-        U.text(w-304,y+3,119,x.c.rate==math.huge and "No cost" or W.rate(x.c.rate).." rep/g",U.muted)
-        U.btn(w-194,y,170,x.rec,function() U.show(id) end,x.why,nil,29,W.colors[x.rec] or U.muted)
+    local rows={}
+    for _,x in ipairs(m.rows) do
+        if x.s.eligible and (x.score or x.s.ready) and not W.char.exclude[x.r.id] then rows[#rows+1]=x end
+    end
+    table.sort(rows,function(a,b) return W.valueBefore(a,b) end)
+    if #rows==0 then
+        U.text(25,391,w-50,m.eligible==0 and "Check level, completion and faction in All Writs." or "Scan with Auctionator and refresh, or set manual prices in All Writs.",U.muted)
+    end
+    for i=1,math.min(#rows,math.floor((h-425)/30)) do
+        local x,y=rows[i],386+(i-1)*30
+        U.rect(22,y,w-44,28)
+        U.icon(26,y+4,x.r.id,20)
+        U.btn(52,y,w-625,x.r.label,function() U.show(x.r.id) end,x.r.name.."  /  "..x.zone.."\n"..x.why,nil,28,U.ink,"LEFT")
+        U.text(w-567,y+3,60,"+"..x.rep,U.teal)
+        U.text(w-505,y+3,114,U.coin(x.c.up))
+        U.text(w-389,y+3,113,U.coin(x.c.expected),x.c.expected and x.c.expected<0 and U.teal or U.ink)
+        U.text(w-274,y+3,95,W.rate(x.c.upRate),U.muted)
+        U.btn(w-182,y,160,x.rec,function() U.show(x.r.id) end,x.why,nil,28,W.colors[x.rec] or U.muted,"LEFT")
     end
 end
-local objectives="Upfront minimizes cash. Budget maximizes rep. Net uses modeled payouts. Profit needs observed profit. Travel and Balanced use stop density."
+local objectives="Upfront minimizes cash. Budget maximizes rep. Net uses modeled payouts. Profit needs observed profit. Travel favors fewer zones and stops. Balanced also weighs cost."
 function U.planner()
     local m,c,db,w=W.model,W.char,W.db,U.w
     local t,ctx,o=m.total,m.ctx,m.opt
@@ -67,13 +85,12 @@ function U.planner()
     U.cycle(22,100,unit-5,W.objectives,"objective",db,U.change,objectives)
     U.cycle(22+unit,100,unit-5,W.targets,"target",db,U.change,"Reputation target. Custom means additional reputation.")
     U.action(22+2*unit,100,unit-5,"+"..tostring(o.goal or "?").." rep",function()
-        db.target="Custom"
         W.prompt("Custom additional rep   /   1 to 84000",tostring(c.custom),function(txt)
-            if W.int(tonumber(txt),1,84000) then c.custom=tonumber(txt); return true end
+            if W.int(tonumber(txt),1,84000) then db.target="Custom"; c.custom=tonumber(txt); return true end
         end)
     end,"Enter a custom reputation gain")
     U.action(22+3*unit,100,unit-5,o.budget and U.coin(o.budget) or "Set budget",function()
-        c.useGold=false; U.amount("Upfront budget",c,"budget",0,10000000000,true)
+        U.budget()
     end,"Maximum gold to spend before any payouts. Blank for unlimited.")
     U.btn(22+4*unit,100,unit-5,c.useGold and "Using gold" or "Use my gold",function() c.useGold=not c.useGold; U.change() end,nil,c.useGold)
     U.btn(22+5*unit,100,unit-5,W.job and "Solving..." or "Calculate",function()
@@ -94,6 +111,7 @@ function U.planner()
     local note="Select writs in All Writs or calculate a plan. Changes save on logout."
     if r then note=r.reason or ((r.heuristic and "Heuristic" or "Exact for eligible inputs").."   /   Skipped "..r.price.." unpriced, "..r.reward.." without payouts, "..r.profit.." outside profit rules.") end
     if t.unknownReward>0 and not r then note="Payout unknown. Record Coin Pouches in Settings or use Upfront." end
+    if m.advisory and not m.changed then note="Other inputs changed. You can still shop or compare updated plans." end
     if m.changed then note="Inputs changed. Recalculate or review and save. Unavailable selections omitted: "..m.blocked end
     if m.over then note="Over budget. Reduce the selection before shopping." end
     if m.unconfirmed then note="Budget unverified. Check gold and missing prices before shopping." end
@@ -103,7 +121,7 @@ function U.planner()
     act(1,"Save",function()
         W.refresh()
         if W.model.over or W.model.blocked>0 then return W.message("Resolve unavailable writs or budget first.") end
-        c.signature=W.model.signature; W.resum(); W.message("Plan retained on this character. WoW writes saves at logout or reload.")
+        W.review(); W.message("Plan retained on this character. WoW writes saves at logout or reload.")
     end)
     W.kind=W.kind or "All"
     act(2,"List: "..W.kind,function() W.kind=W.next({"All","Writs","Items"},W.kind); W.draw() end,"All missing purchases, writs only or crafted items only")
@@ -111,7 +129,7 @@ function U.planner()
     act(4,"Copy list",function() W.export(true) end)
     act(5,"Delivery",function() U.open(4) end)
     local first,last=U.pager(#m.plan,335,32,"selected writs")
-    if #m.plan==0 then U.text(24,347,w-48,"Your plan is empty. Set a goal and click Calculate.",U.muted) end
+    if #m.plan==0 then U.text(24,347,w-48,t.returnTo and ("Return Special Deliveries to "..t.returnTo.contact.." in "..t.returnTo.zone..".") or "Your plan is empty. Set a goal and click Calculate.",U.muted) end
     for i=first,last do
         local x,y=m.plan[i],335+(i-first)*32
         local id=x.r.id
@@ -129,24 +147,54 @@ function U.planner()
 end
 function U.delivery()
     local m,w=W.model,U.w
-    local route=W.route(m.plan,W.try(C_Map and C_Map.GetBestMapForUnit,"player"))
-    U.text(23,101,w-226,#route.." stops  /  "..m.total.zones.." zones  /  "..#m.plan.." writs remaining",U.gold,15)
-    U.action(w-185,99,163,"Back to planner",function() U.open(3) end)
-    U.text(23,133,w-46,m.changed and "The saved route changed. Review your plan before departure." or "Grouped by continent, zone and recipient. Ticks are personal reminders. Turn-ins clear automatically.",U.muted)
-    local lines={}
-    for i,g in ipairs(route) do for j,x in ipairs(g.rows) do lines[#lines+1]={g=g,x=x,i=i,j=j} end end
-    if #lines==0 then U.text(23,178,w-46,"No deliveries. Add writs in All Writs or generate a plan.",U.muted) end
-    local first,last=U.pager(#lines,166,65,"deliveries")
+    local zones,lookup=W.zoneGroups(m.plan,W.try(C_Map and C_Map.GetBestMapForUnit,"player"))
+    local focus=lookup[U.zoneFocus]
+    if not focus then U.zoneFocus=nil end
+    local t=m.total
+    U.text(23,100,w-355,focus and (focus.zone.."    /    "..#focus.rows.." writs    /    +"..focus.rep.." rep") or
+        (t.count.." writs    /    "..#zones.." delivery zones    /    "..t.stops.." total stops"),U.gold,15)
+    U.action(w-316,99,141,focus and "All zones" or "Browse by zone",function()
+        if focus then U.zoneFocus=nil; U.page=1; W.draw()
+        else U.clearFilters(); W.db.sort="rate"; U.sortColumn("zone"); U.open(2) end
+    end)
+    U.action(w-168,99,146,"Back to planner",function() U.open(3) end)
+    local f=t.returnTo
+    local y=134
+    if f then
+        U.rect(22,y,w-44,32,"223e41")
+        U.text(32,y+5,w-65,"Final return    /    Special Deliveries    +"..t.bonus.."    /    "..f.contact.."    /    "..f.zone.."    "..(f.coords or ""),U.teal)
+        y=y+40
+    end
+    if not focus then
+        U.text(23,y,w-46,"Pick a zone to see its recipients and items. Your current zone appears first, then the largest groups.",U.muted)
+        y=y+32
+        if #zones==0 then U.text(23,y,w-46,f and "Your bonus quest is ready to turn in." or "Add writs in All Writs or calculate a plan.",U.muted) end
+        local first,last=U.pager(#zones,y,48,"zones")
+        for i=first,last do
+            local g,top=zones[i],y+(i-first)*48
+            U.rect(22,top,w-44,44)
+            U.btn(26,top,w-558,g.zone,function() U.zoneFocus=g.zone; U.page=1; W.draw() end,g.continent,nil,44,U.gold,"LEFT")
+            U.text(w-525,top+11,91,#g.rows.." writs",U.ink,14)
+            U.text(w-432,top+11,115,g.ready.." ready",U.teal)
+            U.text(w-315,top+11,93,g.stops.." stops",U.muted)
+            U.text(w-221,top+11,102,"+"..g.rep.." rep",U.ink)
+            U.action(w-119,top+9,87,"View",function() U.zoneFocus=g.zone; U.page=1; W.draw() end)
+        end
+        return
+    end
+    U.text(23,y,w-46,focus.continent.."   /   "..focus.ready.." ready    /    Ticks are reminders. Confirmed turn-ins clear automatically.",U.muted)
+    y=y+31
+    local first,last=U.pager(#focus.rows,y,63,"deliveries")
     for i=first,last do
-        local l,y=lines[i],166+(i-first)*65
-        local g,x=l.g,l.x
+        local x,top=focus.rows[i],y+(i-first)*63
         local id=x.r.id
-        U.rect(22,y,w-44,61)
-        U.text(33,y+4,w-163,l.i..". "..x.npc.."    /    "..g.zone.."    "..W.coords(g.stop).."    /    "..g.continent.."   ("..l.j.."/"..#g.rows..")",U.gold)
-        U.action(w-123,y+4,89,"Waypoint",function() local _,msg=W.pin(g.stop); W.message(msg) end)
-        U.btn(32,y+30,34,W.char.check[id] and "x" or "-",function() W.char.check[id]=not W.char.check[id] or nil; W.draw() end,"Reminder only. Does not mark the quest complete.",W.char.check[id]==true)
-        U.icon(75,y+32,x.r.item,22)
-        U.btn(103,y+30,w-407,x.r.qty.." x "..x.r.label,function() U.show(id) end,x.r.name,nil,26,U.ink,"LEFT")
-        U.text(w-289,y+31,256,x.s.status.."   /   +"..x.rep.." rep",x.s.ready and U.teal or U.muted,12,"RIGHT")
+        U.rect(22,top,w-44,60)
+        U.text(33,top+4,w-280,x.npc.."    /    "..W.coords(x.stop).."    /    "..x.rec,U.gold)
+        U.action(w-255,top+3,117,"Zone writs",function() U.clearFilters(); U.zone=x.zone; W.db.sort="rec"; W.db.desc=false; U.open(2) end)
+        U.action(w-131,top+3,98,"Map pin",function() local _,msg=W.pin(x.stop); W.message(msg) end)
+        U.btn(32,top+30,34,W.char.check[id] and "x" or "-",function() W.char.check[id]=not W.char.check[id] or nil; W.draw() end,"Reminder only",W.char.check[id]==true)
+        U.icon(75,top+32,x.r.item,22)
+        U.btn(103,top+30,w-407,x.r.qty.." x "..x.r.label,function() U.show(id) end,x.r.name,nil,26,U.ink,"LEFT")
+        U.text(w-289,top+31,256,x.s.status.."   /   +"..x.rep.." rep",x.s.ready and U.teal or U.muted,12,"RIGHT")
     end
 end

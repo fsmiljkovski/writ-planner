@@ -13,15 +13,12 @@ local function combine(a,b)
     return {up=a.up+b.up,score=a.score+b.score,rep=a.rep+b.rep,n=a.n+b.n,rows=join(a.rows,b.rows)}
 end
 local function choices(rows,o,report)
-    local valid,byItem,seen,zone,npc={},{},{},{},{}
+    local valid,byItem,seen={},{},{}
     for _,x in ipairs(rows) do
         local r=x.r
         if not seen[r.id] and x.s.eligible and not o.exclude[r.id] then
             valid[#valid+1]=x
             seen[r.id]=true
-            local d=x.stop or {}
-            if d.map then zone[d.map]=(zone[d.map] or 0)+1 end
-            if d.id then npc[d.id]=(npc[d.id] or 0)+1 end
         end
     end
     for id in pairs(o.lock) do
@@ -43,12 +40,6 @@ local function choices(rows,o,report)
             score=c.modeNet
             if not score then return nil,"reward" end
             if o.objective=="Profit" and (not c.expected or c.expected>=0 or score>=0) then return nil,"profit" end
-        elseif o.objective=="Travel" or o.objective=="Balanced" then
-            local d=x.stop or {}
-            local effort=1/(zone[d.map] or 1)+1/(npc[d.id] or 1)
-            if not d.map then effort=4 end
-            score=o.objective=="Travel" and math.floor(effort*10000+0.5)
-                or math.floor(c.basis*(1+0.25*effort)+0.5)
         end
         return {up=c.up,score=score,rep=x.rep,n=1,rows={x}}
     end
@@ -61,10 +52,7 @@ local function choices(rows,o,report)
                 if o.lock[x.r.id] then return nil,"Locked writ lacks eligible "..why..". Check details." end
                 report[why]=report[why]+1
             else
-                -- For route preferences retain two paths per tier: best
-                -- density/score and cheapest cash. The latter keeps every
-                -- affordable reputation combination reachable.
-                local key=table.concat({x.rep,report.heuristic and 0 or opt.score-opt.up},":")
+                local key=table.concat({x.rep,opt.score-opt.up},":")
                 local g=classes[key]
                 if not g then
                     g={fixed=empty(),free={}}
@@ -98,18 +86,6 @@ local function choices(rows,o,report)
             end)
             g.options={g.fixed}
             for i,opt in ipairs(g.free) do g.options[i+1]=combine(g.options[i],opt) end
-            if report.heuristic then
-                table.sort(g.free,function(a,b)
-                    if a.score~=b.score then return a.score<b.score end
-                    if a.up~=b.up then return a.up<b.up end
-                    return byID(a.rows[1],b.rows[1])
-                end)
-                local prefix=g.fixed
-                for _,opt in ipairs(g.free) do
-                    prefix=combine(prefix,opt)
-                    g.options[#g.options+1]=prefix
-                end
-            end
         end
     end
     return groups
@@ -147,6 +123,7 @@ function W.optimize(rows,opt,tick)
     o.stock,o.lock,o.exclude=o.stock or {},o.lock or {},o.exclude or {}
     o.cap=o.cap or 84000
     local report={price=0,reward=0,profit=0,heuristic=o.objective=="Travel" or o.objective=="Balanced"}
+    if report.heuristic then return W.clusterPlan(rows,o,tick) end
     local profit=o.objective=="Profit"
     local goal=o.objective=="Budget" and o.cap or o.goal
     if o.objective=="Budget" and not o.budget then return nil,"Set a budget or use your current gold." end
@@ -161,7 +138,21 @@ function W.optimize(rows,opt,tick)
     local initial=math.min(o.cap,W.bonus(o.special,0))
     local front={{rep=initial,n=0,up=0,score=0}}
     local steps=0
-    for _,g in ipairs(groups) do
+    -- Only the winners matter on the last pass. Keeping every attainable
+    -- reputation score here would allocate tens of thousands of extra states.
+    local best,picks=nil,{}
+    report.max=0
+    local function finish(s)
+        report.max=math.max(report.max,s.rep)
+        if prefer(s,best,goal,profit) then best=s end
+        if o.milestones then
+            for i,m in ipairs(o.milestones) do
+                if m.goal>0 and s.rep>=m.goal and prefer(s,picks[i],m.goal,false) then picks[i]=s end
+            end
+        end
+    end
+    if #groups==0 then finish(front[1]) end
+    for index,g in ipairs(groups) do
         local candidates,bucket={},{}
         for _,a in ipairs(front) do
             for _,b in ipairs(g.options) do
@@ -173,30 +164,35 @@ function W.optimize(rows,opt,tick)
                     local extra=W.bonus(o.special,n)-W.bonus(o.special,a.n)
                     local rep=math.min(o.cap,a.rep+b.rep+extra)
                     local key=math.min(rep,goal or o.cap)*4+math.min(n,need)
-                    insert(candidates,bucket,{key=key,n=n,rep=rep,up=up,score=a.score+b.score,prev=a,pick=b},o.budget)
+                    local state={key=key,n=n,rep=rep,up=up,score=a.score+b.score,prev=a,pick=b}
+                    if index==#groups then finish(state)
+                    else insert(candidates,bucket,state,o.budget) end
                 end
             end
         end
         front={}
         for _,a in ipairs(candidates) do if not a.dead then front[#front+1]=a end end
-        if #front==0 then return nil,"Locked writs exceed the upfront budget." end
+        if #front==0 and not best then return nil,"Locked writs exceed the upfront budget." end
         if #front>45000 then return nil,"Plan too complex. Narrow the selection or use Upfront." end
     end
-    local best
-    report.max=0
-    for _,s in ipairs(front) do
-        report.max=math.max(report.max,s.rep)
-        if prefer(s,best,goal,profit) then best=s end
+    local function unpackRows(state)
+        local rows={}
+        while state and state.pick do
+            for _,x in ipairs(state.pick.rows) do rows[#rows+1]=x end
+            state=state.prev
+        end
+        table.sort(rows,byID)
+        return rows
+    end
+    if o.milestones then
+        for i,m in ipairs(o.milestones) do
+            if picks[i] then m.rows=unpackRows(picks[i]) end
+        end
     end
     report.reached=profit or o.objective=="Budget" or best.rep>=goal
     if not report.reached then
         report.reason="Target unreachable. Maximum +"..report.max.." with eligible quotes, locks and budget."
+    elseif best.n==0 and initial>0 then report.reason="Return Special Deliveries to receive the bonus."
     elseif best.n==0 then report.reason="No qualifying purchases. Check prices, budget and rewards." end
-    local result={}
-    while best and best.pick do
-        for _,x in ipairs(best.pick.rows) do result[#result+1]=x end
-        best=best.prev
-    end
-    table.sort(result,byID)
-    return result,report
+    return unpackRows(best),report
 end

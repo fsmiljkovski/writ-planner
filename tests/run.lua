@@ -145,7 +145,7 @@ end)
 test("character migration, sanitation, separation",function()
     local a,b=W.restore({schema=1,staleDays=7,obs=7,fixes={bad="x"}},{schema=1,plan={[264011]=true},prices={bad=true},bank=false})
     local _,c=W.restore(a,nil)
-    eq(a.days,7); eq(b.selected[264011],true); eq(c.selected[264011],nil); eq(b.schema,2); eq(next(b.prices),nil)
+    eq(a.days,7); eq(b.selected[264011],true); eq(c.selected[264011],nil); eq(b.schema,3); eq(next(b.prices),nil)
     local d=W.restore({scale=-1,days=99,inventory="oops"},"bad"); eq(d.scale,100); eq(d.days,2); eq(d.inventory,"Include")
 end)
 test("character state and overrides cannot reopen confirmed turn-in",function()
@@ -223,5 +223,124 @@ test("exhaustive comparison of 120 small instances",function()
         eq(o.objective=="Net" and got.net or got.up,score,"cost "..i)
     end
 end)
+test("expected loss and break-even take precedence over ceiling",function()
+    eq(W.profit(8000,{avg=5000,max=10000}),"Expected loss")
+    eq(W.profit(5000,{avg=5000,max=10000}),"Break-even")
+    eq(W.profit(4999,{avg=5000,max=10000}),"Expected profit")
+end)
+test("zone then value uses rating order, reverses only within zones",function()
+    local saved={W.db,W.char,W.model}
+    W.db,W.char=W.restore()
+    local U=W.ui
+    W.model={rows={}}
+    for i,label in ipairs({"Average value","Excellent value","Good value","Poor value","Excellent value","Missing pricing data"}) do
+        local v=row(i,175,30,100)
+        v.rec=label; v.zone=i%2==0 and "Winterspring" or "Alterac Mountains"; v.search=""
+        W.model.rows[i]=v
+    end
+    U.sortColumn("zone"); U.sortColumn("rec")
+    local a=U.sorted()
+    for i,id in ipairs({5,3,1,2,4,6}) do eq(a[i].r.id,id) end
+    U.sortColumn("rec"); a=U.sorted()
+    for i,id in ipairs({1,3,5,4,2,6}) do eq(a[i].r.id,id) end
+    W.db.byZone=false; U.sortColumn("rec"); a=U.sorted()
+    eq(a[1].rec,"Excellent value"); eq(a[2].rec,"Excellent value")
+    W.db,W.char,W.model=saved[1],saved[2],saved[3]
+end)
+test("writ ceiling is in copper and accounts for remaining stack",function()
+    local x=row(1,225,4300,6500)
+    local p=W.priceLimit(x,200)
+    eq(p.total,11250); eq(p.max,4750); eq(p.margin,450)
+    local q=row(1,175,nil,100,nil,9,200)
+    q.c=W.cost(q,127); eq(W.priceLimit(q,200).max,1450)
+    q.s.active=true; q.c=W.cost(q,127); eq(W.priceLimit(q,200),nil)
+    eq(W.priceLimit(row(1,225,100,nil),200).max,nil)
+    eq(W.priceLimit(row(1,225,100,12000),200).text,"Items exceed target")
+end)
+test("cheapest and actual clustered stops, budget and locks",function()
+    local rows={}
+    for i=1,4 do
+        local x=row(i,175,1000+100*i,0)
+        x.stop.id=i%2+1; x.stop.map=i%2+1; x.zone="Zone "..x.stop.map
+        rows[i]=x
+    end
+    local m={rows=rows,opt={goal=350,cap=42000},ctx={}}
+    local choices=W.comparePlans(m)
+    eq(choices[1].total.up,2300); eq(choices[1].total.zones,2)
+    eq(choices[3].total.up,2400); eq(choices[3].total.stops,1)
+    eq(choices[2].total.up,2400)
+    m.opt.budget=2300
+    eq(W.comparePlans(m)[3].total.up,2300)
+    m.opt.lock={[4]=true}
+    local locked=W.comparePlans(m)[3]
+    eq(locked.total.rep,175); eq(locked.rows[1].r.id,4)
+end)
+test("bonus turn-in has a separate zone and counts even with zero writs",function()
+    local ctx={info=W.factions.Horde,special={need=1,rep=4000}}
+    local t=W.totals({offers[1]},ctx)
+    eq(t.rep,4175); eq(t.stops,2); eq(t.zones,2); eq(t.returnTo.contact,"Dokimi")
+    ctx.special.need=0; t=W.totals({},ctx)
+    eq(t.count,0); eq(t.rep,4000); eq(t.stops,1)
+    ctx.special={}; eq(W.totals({},ctx).returnTo,nil)
+end)
+test("milestones distinguish reached, budget, eligibility, quotes, absolute shortfall",function()
+    local m={rows=offers,opt={cap=33300,budget=10},ctx={rep=8700,cap=33300},possible=13000,available=700,priced=700}
+    local p=W.standingPlans(m)
+    eq(p[1].reason,"Reached"); eq(p[2].goal,300); eq(p[2].total.count,1); eq(p[2].total.up,10)
+    eq(p[3].reason,"Locked / excluded"); eq(p[4].reason,"Unreachable")
+    m.opt.budget=8; p=W.standingPlans(m)
+    eq(p[2].reason,"Budget limit"); eq(p[2].short,75)
+    m.rows={offers[1]}; m.priced=175; p=W.standingPlans(m)
+    eq(p[2].reason,"Missing prices")
+end)
+test("pouches require one matching use, one loot credit and no trade",function()
+    local a={Journeyman=2,Expert=1,Artisan=1,gold=1000}
+    local b={Journeyman=1,Expert=1,Artisan=1,gold=3500}
+    local f=W.pouches.detect
+    local t,n,auto=f(a,b,1,1,false,"Journeyman")
+    eq(t,"Journeyman"); eq(n,2500); eq(auto,true)
+    eq(select(3,f(a,b,1,1,false)),false)
+    eq(select(3,f(a,b,2,1,false,"Journeyman")),false)
+    eq(f(a,b,1,1,true),nil)
+    b.Journeyman=2; eq(f(a,b),nil)
+    b.Journeyman=0; eq(f(a,b),nil)
+    b.Journeyman=1; b.gold=11001; eq(f(a,b),nil)
+    b.gold=3000; b.Artisan=0; eq(f(a,b),nil)
+end)
+test("only learned writ recipes, minimum batch, vendor, stock and missing quotes",function()
+    local db,c=W.restore()
+    local r=W.byID[264037]
+    local v=row(r.id,225,3000,100,0,r.item,200)
+    v.c=W.cost(v,73)
+    local m={listByID={[51]={need=2}}}
+    local s={outputItemID=r.item,quantityMin=100,reagentSlotSchematics={
+        {required=true,quantityRequired=5,reagents={{itemID=51}}},
+        {required=true,quantityRequired=2,reagents={{itemID=52}}},
+        {required=false,quantityRequired=100,reagents={{itemID=53}}}}}
+    C_TradeSkillUI={GetAllRecipeIDs=function() return {15,16} end,
+        GetRecipeInfo=function(id) return {learned=id==15} end,GetRecipeSchematic=function() return s end}
+    GetItemCount=function(id) return id==51 and 9 or 0 end
+    eq(W.scanRecipes(c),1)
+    c.prices[51],c.prices[52]=200,100
+    c.vendor[52]=50
+    local est=W.craft(v,m,c,db)
+    eq(est.count,2); eq(est.buy,12700); eq(est.all,2200); eq(est.cash,800); eq(est.savings,11900)
+    eq(#est.lines,2)
+    c.prices[51]=nil; eq(W.craft(v,m,c,db).cash,nil)
+    s.reagentSlotSchematics[1].reagents[2]={itemID=54}; eq(W.scanRecipes(c),0)
+    C_TradeSkillUI.IsTradeSkillLinked=function() return true end; eq(W.scanRecipes(c),0)
+    C_TradeSkillUI=nil; GetItemCount=nil
+end)
+test("paid mail is counted only until it arrives, including on reload",function()
+    local c=select(2,W.restore(nil,{paid={[8069]={qty=127,pending=127,bags=73,amount=1800}}}))
+    for _,n in ipairs({73,161,200,200}) do
+        local ctx={inventoryOK=true,bags={[8069]=n},stock={[8069]=n}}
+        W.applyPending(c,ctx)
+        eq(ctx.stock[8069],200); eq(ctx.spent,1800); eq(ctx.pending,200-n)
+    end
+    local ctx={inventoryOK=true,bags={},stock={}}
+    W.applyPending(c,ctx); eq(ctx.stock[8069],0)
+end)
+
 print(count.." unit groups passed")
 _G.WritTest=W
