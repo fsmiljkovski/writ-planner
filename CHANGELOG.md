@@ -1,3 +1,18 @@
+# Writ Planner 0.2.1
+
+## Movable minimap button
+
+- Drag the round writ icon around the edge of a round or square minimap. Its position is saved across sessions.
+- Left-click to toggle Writ Planner. Right-click to open Settings.
+- Click **Minimap** in Settings to cycle through **Movable**, **Locked** and **Hidden**.
+- Type `/writ reseticon` to show, unlock and reposition the button.
+
+Extract the attached **WritPlanner-v0.2.1.zip** into `_forever_\Interface\AddOns` and replace the existing WritPlanner folder. No extra libraries are required.
+
+Tested with simulated client events. Live in-game testing is still pending.
+
+---
+
 # Writ Planner 0.2.0
 
 ## Zone planning and reputation milestones
