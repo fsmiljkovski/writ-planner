@@ -18,12 +18,20 @@ local methods={"SetScrollChild","SetVerticalScroll","SetWordWrap","SetJustifyV",
     "SetWidth","SetTexture","SetTexCoord","SetMaxLetters","SetMultiLine","SetFocus","ClearFocus","HighlightText","RegisterForClicks",
     "SetOwner","AddLine","AddDoubleLine"}
 for _,s in ipairs(methods) do F[s]=noop end
-function CreateFrame(_,name)
-    local f=setmetatable({scripts={},visible=true},{__index=F})
+function CreateFrame(_,name,parent)
+    local f=setmetatable({scripts={},visible=true,parent=parent},{__index=F})
     if name then _G[name]=f end
     return f
 end
 F.CreateTexture=CreateFrame; F.CreateFontString=CreateFrame
+F.CreateMaskTexture=CreateFrame
+function F:AddMaskTexture(mask) self.mask=mask end
+function F:GetParent() return self.parent end
+function F:SetPoint(_,_,_,x,y) self.x,self.y=x,y end
+function F:GetFrameLevel() return 2 end
+F.SetFrameLevel=noop
+function F:GetEffectiveScale() return .75 end
+function F:GetCenter() return 500,400 end
 function F:SetScript(k,v) self.scripts[k]=v end
 F.HookScript=F.SetScript
 function F:RegisterEvent(k) events[k]=self end
@@ -43,6 +51,7 @@ function F:SetShown(v) if v then self:Show() else self:Hide() end end
 function F:IsShown() return self.visible end
 UIParent=CreateFrame(); UIParent:SetSize(1500,900)
 Minimap=CreateFrame(); GameTooltip=CreateFrame()
+Minimap:SetSize(160,160)
 local function fire(event,a)
     local f=events[event]
     f.scripts.OnEvent(f,event,a)
@@ -89,6 +98,43 @@ end
 assert(loadfile("WritPlanner/Core/Events.lua"))("WritPlanner",W)
 fire("ADDON_LOADED","WritPlanner"); fire("PLAYER_LOGIN")
 assert(cb and SLASH_WRITPLANNER1=="/writplanner")
+do
+    local b=U.mini
+    local function near(a,n) assert(math.abs(a-n)<0.01,tostring(a).." vs "..n) end
+    assert(b:GetParent()==U.mount and U.mount:GetParent()==Minimap and not b.scripts.OnUpdate)
+    near(b.x,-83/math.sqrt(2)); near(b.y,-83/math.sqrt(2))
+    GetCursorPosition=function() return 600*.75,400*.75 end
+    b.scripts.OnMouseDown(b)
+    b.scripts.OnDragStart(b)
+    near(b.x,83); near(b.y,0)
+    GetCursorPosition=function() return 500*.75,300*.75 end
+    b.scripts.OnUpdate(b)
+    b.scripts.OnDragStop(b)
+    near(b.x,0); near(b.y,-83)
+    b.scripts.OnClick(b,"LeftButton")
+    assert(not W.visible() and not b.scripts.OnUpdate)
+    assert(W.restore(W.copy(W.db)).miniAngle==270)
+    assert(W.restore({miniAngle="bad"}).miniAngle==225)
+    GetMinimapShape=function() return "SQUARE" end
+    Minimap:SetSize(200,200)
+    Minimap.scripts.OnSizeChanged(Minimap)
+    near(b.y,-103)
+    W.open("reseticon")
+    near(b.x,-103); near(b.y,-103)
+    b.scripts.OnMouseDown(b); b.scripts.OnClick(b,"RightButton")
+    assert(U.tab==5 and W.visible())
+    button("Movable",true)
+    b.scripts.OnDragStart(b)
+    assert(W.db.miniLocked and not b.scripts.OnUpdate)
+    button("Locked",true)
+    assert(not b:IsShown())
+    W.open("reseticon")
+    assert(b:IsShown() and W.db.mini and not W.db.miniLocked)
+    b.scripts.OnMouseDown(b); b.scripts.OnClick(b,"LeftButton")
+    assert(not W.visible())
+    U.tab=1; GetMinimapShape=nil; GetCursorPosition=nil
+    print("Minimap drag, lock, hide, reset, click, square, resize and saved angle passed")
+end
 local blue=W.byQuest[94248]
 stock[blue.item]=1
 for i=1,16 do completed[W.writs[i].quest]=true end
