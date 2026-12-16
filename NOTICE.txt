@@ -1,0 +1,18 @@
+Writ Planner 0.1.0
+Copyright (C) 2026 Writ Planner contributors
+SPDX-License-Identifier: GPL-3.0-only
+
+Distributed as editable Lua source under the GNU General Public License version 3.
+No warranty. See LICENSE for the full terms.
+
+Writ requirements and destination data adapted 16 December 2026 from
+Craftman's Helper, Copyright (C) 2026 Emsworth, GPL-3.0
+https://github.com/emsw0rth/craftmanshelper
+and QuestieDB / Questie contributors (GPLv3 terms, see upstream notices)
+https://github.com/Questie/QuestieDB
+https://github.com/Questie/Questie
+Changes include a separate schema, client checks, additional locations, map
+labels, object distinctions and source tags. No third-party addon code is embedded.
+
+World of Warcraft is a trademark of Blizzard Entertainment. This is an
+independent, unofficial addon. Game assets are referenced from the client.

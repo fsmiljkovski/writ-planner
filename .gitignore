@@ -1,0 +1,7 @@
+dist/
+*.log
+*.tmp
+*.luac
+.DS_Store
+__pycache__/
+.vscode/
