@@ -1,5 +1,5 @@
 local _, W = ...
-W.version = "0.2.0"
+W.version = "0.2.1"
 W.dataVersion = "2026-12-16.1"
 W.tiers = {"Journeyman", "Expert", "Artisan"}
 -- Only published upper bounds are known. No lower bound or prior mean.

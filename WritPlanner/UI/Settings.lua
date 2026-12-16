@@ -39,7 +39,14 @@ function U.settings()
     cycle(5,"Bank","bank",{"Bags","Live bank","Cached bank"},"Live uses the open bank. Cached uses the last bank visit. Retrieve bank items before delivering.")
     setting(6,"Stale after",db.days.." days",function() U.amount("Age threshold",db,"days",0,21) end)
     bool(7,"Hide done","hideDone"); bool(8,"Hide locked","hideLocked"); bool(9,"Hide unpriced","hideUnknown")
-    bool(10,"Tooltips","tips"); bool(11,"Minimap","mini"); cycle(12,"Waypoints","pin",{"Auto","TomTom","Map","Off"})
+    bool(10,"Tooltips","tips")
+    setting(11,"Minimap",not db.mini and "Hidden" or db.miniLocked and "Locked" or "Movable",function()
+        if not db.mini then db.mini,db.miniLocked=true,false
+        elseif db.miniLocked then db.mini=false
+        else db.miniLocked=true end
+        W.draw()
+    end,"Cycle Movable, Locked and Hidden. Use /writ reseticon to restore.")
+    cycle(12,"Waypoints","pin",{"Auto","TomTom","Map","Off"})
     cycle(13,"Currency","currency",{"Coins","Gold"})
     setting(14,"Scale",db.scale.."%",function() db.scale=W.next({75,85,90,100,110,120},db.scale); U.applySize(); W.draw() end)
     setting(15,"Excellent",db.top.."%",function() U.amount("Top percentile",db,"top",1,25) end)

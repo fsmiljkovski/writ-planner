@@ -24,6 +24,8 @@ local function preferences(db)
     db.bank=choice(db.bank,{"Bags","Live bank","Cached bank"})
     db.currency=choice(db.currency,{"Coins","Gold"})
     db.pin=choice(db.pin,{"Auto","TomTom","Map","Off"})
+    db.miniAngle=number(db.miniAngle,0,359,225)
+    db.miniLocked=db.miniLocked==true
     db.scale=number(db.scale,65,130,100)
     db.days=number(db.days,0,21,2)
     db.minRate=number(db.minRate,1,100000,200)
