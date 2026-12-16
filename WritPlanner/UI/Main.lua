@@ -49,19 +49,104 @@ function W.draw()
     local msg=bank.."AH estimates only. Check stock and prices before buying.    ? = unknown"
     if m.changed then msg=bank.."Plan inputs changed. Review in Planner before shopping." end
     U.text(22,h-32,w-74,W.status or msg,(W.status or m.changed) and U.gold or U.muted,11)
-    if U.mini then U.mini:SetShown(W.db.mini) end
+    U.syncMinimap()
+end
+
+-- Save an angle, not screen coordinates. The minimap may change size or
+-- switch between round and square during the session.
+function U.rim(angle,w,h,square)
+    local r=math.rad(angle)
+    local x,y=math.cos(r),math.sin(r)
+    local scale=square and math.max(math.abs(x),math.abs(y)) or 1
+    return (w/2+3)*x/scale,(h/2+3)*y/scale
+end
+local function place(b)
+    if b:GetParent()~=U.mount then return end
+    local x,y=U.rim(W.db.miniAngle,Minimap:GetWidth(),Minimap:GetHeight(),W.try(GetMinimapShape)=="SQUARE")
+    b:ClearAllPoints()
+    b:SetPoint("CENTER",U.mount,"CENTER",x,y)
+end
+local function follow(b)
+    local cx,cy=Minimap:GetCenter()
+    if not cx then return end
+    local x,y=GetCursorPosition()
+    local scale=Minimap:GetEffectiveScale()
+    x,y=x/scale-cx,y/scale-cy
+    if x*x+y*y<4 then return end
+    local angle=math.floor(math.deg(math.atan2(y,x))+0.5)%360
+    if angle~=W.db.miniAngle then
+        W.db.miniAngle=angle
+        place(b)
+    end
+end
+local function stopDrag(b)
+    if b.dragging then
+        b.dragging=nil
+        b:SetScript("OnUpdate",nil)
+    end
+end
+function U.syncMinimap()
+    local b=U.mini
+    if not b then return end
+    if W.db.miniLocked or not W.db.mini then stopDrag(b) end
+    if b:IsShown()~=W.db.mini then b:SetShown(W.db.mini) end
+    if b.lastAngle~=W.db.miniAngle then place(b); b.lastAngle=W.db.miniAngle end
 end
 function W.minimap()
     if not Minimap or U.mini then return end
-    local b=CreateFrame("Button","WritPlannerMinimap",Minimap)
-    U.mini=b; b:SetSize(29,29); b:SetPoint("CENTER",Minimap,"CENTER",-58,-56)
+    -- A separate mount inherits minimap visibility and scale without having
+    -- button collectors take over dragging. Respect explicit reparenting.
+    U.mount=CreateFrame("Frame",nil,Minimap)
+    U.mount:SetAllPoints(Minimap)
+    local b=CreateFrame("Button","WritPlannerMinimap",U.mount)
+    U.mini=b; b:SetSize(32,32)
     b:SetFrameStrata("MEDIUM")
-    b:SetNormalTexture("Interface\\Icons\\INV_Misc_Note_01")
-    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square")
-    b:SetScript("OnClick",function() W.open() end)
-    b.tip="Writ Planner  /  Open with /writplanner"
-    b:SetScript("OnEnter",U.hover); b:SetScript("OnLeave",function() GameTooltip:Hide() end)
-    b:SetShown(W.db.mini)
+    b:SetFrameLevel(Minimap:GetFrameLevel()+8)
+    local back=b:CreateTexture(nil,"BACKGROUND")
+    back:SetTexture(136467); back:SetSize(24,24); back:SetPoint("CENTER")
+    local icon=b:CreateTexture(nil,"ARTWORK")
+    icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
+    icon:SetTexCoord(.07,.93,.07,.93)
+    icon:SetSize(21,21); icon:SetPoint("CENTER")
+    if b.CreateMaskTexture and icon.AddMaskTexture then
+        local mask=b:CreateMaskTexture()
+        mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask","CLAMPTOBLACKADDITIVE","CLAMPTOBLACKADDITIVE")
+        mask:SetAllPoints(icon); icon:AddMaskTexture(mask)
+    else
+        icon:SetSize(17,17)
+    end
+    local ring=b:CreateTexture(nil,"OVERLAY")
+    ring:SetTexture(136430); ring:SetSize(53,53); ring:SetPoint("TOPLEFT",0,0)
+    b:SetHighlightTexture(136477)
+    b:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    b:RegisterForDrag("LeftButton")
+    b:SetScript("OnMouseDown",function(self) self.moved=nil end)
+    b:SetScript("OnDragStart",function(self)
+        self.moved=true
+        if W.db.miniLocked or self:GetParent()~=U.mount then return end
+        GameTooltip:Hide()
+        self.dragging=true
+        self:SetScript("OnUpdate",follow)
+        follow(self)
+    end)
+    b:SetScript("OnDragStop",stopDrag)
+    b:SetScript("OnHide",stopDrag)
+    b:SetScript("OnClick",function(self,key)
+        if self.moved then return end
+        W.open(key=="RightButton" and "settings" or "")
+    end)
+    b:SetScript("OnEnter",function(self)
+        if self.dragging then return end
+        self.tip="Writ Planner\nLeft-click to toggle   /   Right-click for settings\n"..
+            (W.db.miniLocked and "Position locked" or "Drag around the minimap")..
+            "\n/writ reseticon to restore"
+        U.hover(self)
+    end)
+    b:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    local function reposition() place(b) end
+    Minimap:HookScript("OnSizeChanged",reposition)
+    b:SetScript("OnShow",reposition)
+    U.syncMinimap()
 end
 local function build()
     local f=CreateFrame("Frame","WritPlannerWindow",UIParent)
@@ -85,6 +170,12 @@ local function build()
 end
 function W.open(command)
     command=(command or ""):lower():match("^%s*(.-)%s*$")
+    if command=="reseticon" then
+        W.db.mini,W.db.miniLocked,W.db.miniAngle=true,false,225
+        if U.mini then U.mini.lastAngle=nil end
+        U.syncMinimap(); W.draw()
+        return
+    end
     if not U.frame then build() end
     if command=="" and W.visible() then U.frame:Hide(); return end
     if command=="resetwindow" then
