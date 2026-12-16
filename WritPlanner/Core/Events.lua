@@ -17,6 +17,7 @@ local function init()
     SLASH_WRITPLANNER3="/writs"
     SlashCmdList.WRITPLANNER=W.open
     W.installTips()
+    W.pouches.install()
 end
 local function bank()
     if W.bankOpen and W.char then W.Character.inventory(W.char,"Live bank",true) end
@@ -28,6 +29,27 @@ frame:SetScript("OnEvent",function(_,event,arg)
         return
     end
     if not W.db then return end
+    if event=="PLAYER_LOGIN" or event=="PLAYER_ENTERING_WORLD" or event=="BAG_UPDATE_DELAYED"
+        or event=="PLAYER_MONEY" or event=="CHAT_MSG_MONEY" or event=="QUEST_TURNED_IN" then
+        W.pouches.event(event)
+        if event=="CHAT_MSG_MONEY" then return end
+    elseif event=="MAIL_SHOW" or event=="MERCHANT_SHOW" or event=="TRADE_SHOW" then
+        W.pouches.interacting=true
+        if event=="MERCHANT_SHOW" then W.scanVendor(W.char) end
+        W.pouches.reset()
+    elseif event=="MAIL_CLOSED" or event=="MERCHANT_CLOSED" or event=="TRADE_CLOSED" then
+        W.pouches.interacting=false; W.pouches.reset()
+    elseif event=="TRADE_SKILL_SHOW" or event=="TRADE_SKILL_LIST_UPDATE" then
+        if not W.scanning then
+            W.scanning=true
+            C_Timer.After(0.35,function()
+                W.scanning=nil
+                W.scanRecipes(W.char)
+                if W.visible() and W.ui.craftID then W.draw() end
+            end)
+        end
+        return
+    end
     if event=="PLAYER_LOGIN" then W.minimap(); W.AH.listen(dirty)
     elseif event=="QUEST_TURNED_IN" then
         local r=W.byQuest[arg]
@@ -58,7 +80,8 @@ for _,event in ipairs({"ADDON_LOADED","PLAYER_LOGIN","PLAYER_ENTERING_WORLD","BA
     "QUEST_TURNED_IN","QUEST_ACCEPTED","QUEST_LOG_UPDATE","UPDATE_FACTION","PLAYER_LEVEL_UP",
     "BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","AUCTION_HOUSE_SHOW",
     "AUCTION_HOUSE_CLOSED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","PLAYER_MONEY",
-    "TRAIT_CONFIG_UPDATED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do
+    "TRADE_SKILL_SHOW","TRADE_SKILL_LIST_UPDATE","CHAT_MSG_MONEY","MAIL_SHOW","MAIL_CLOSED",
+    "MERCHANT_SHOW","MERCHANT_CLOSED","TRADE_SHOW","TRADE_CLOSED","TRAIT_CONFIG_UPDATED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do
     local ok=pcall(frame.RegisterEvent,frame,event)
     if not ok and event=="ADDON_LOADED" then error("Writ Planner: event registration failed") end
 end
