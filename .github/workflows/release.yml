@@ -1,0 +1,33 @@
+name: Package and release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag matching the TOC
+        required: true
+        default: v0.1.0
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - run: find WritPlanner tests -name '*.lua' -exec luac5.1 -p {} +
+      - run: lua5.1 -e "dofile('tests/run.lua') dofile('tests/client.lua')"
+      - run: python3 scripts/package.py "$TAG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WritPlanner
+          path: dist/*.zip
+      - name: Create private repository release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" "dist/WritPlanner-$TAG.zip" --target "$GITHUB_SHA" --title "Writ Planner $TAG" --notes-file CHANGELOG.md
