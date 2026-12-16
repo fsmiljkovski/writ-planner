@@ -120,9 +120,95 @@ local old=W.model.plan[1]
 local n=W.model.total.count
 completed[old.s.q]=true
 fire("QUEST_TURNED_IN",old.s.q); flush()
-assert(not W.char.selected[old.r.id] and W.model.total.count==n-1 and W.model.changed)
-exported=nil; W.export(false); assert(not exported)
+assert(not W.char.selected[old.r.id] and W.model.total.count==n-1 and not W.model.changed)
+exported=nil; W.export(false); assert(exported)
 button("Settings",true); capture("Settings")
+-- Reproduce the player's header sequence on the real catalog, including pagination.
+button("All Writs",true); button("Clear",true)
+button("Zone",true); button("Value",true)
+local list=U.sorted()
+for i=2,#list do
+    local a,b=list[i-1],list[i]
+    assert(a.zone<b.zone or a.zone==b.zone and W.valueBefore(a,b))
+end
+assert(W.db.byZone and W.db.sort=="rec" and not W.db.desc)
+button("Ungroup",true); assert(not W.db.byZone)
+button("All zones  >",true); capture("Zone filter")
+local firstZone
+for i=1,U.used.button do
+    local txt=U.pool.button[i].label.text
+    if txt:match(" %(%d+%)$") then firstZone=txt; break end
+end
+assert(firstZone); button(firstZone,true)
+assert(U.zone~="All zones" and W.db.sort=="rec" and W.db.desc==false)
+local filtered=U.sorted()
+assert(#filtered==tonumber(firstZone:match("%((%d+)%)$")))
+for _,v in ipairs(filtered) do assert(v.zone==U.zone) end
+button("Clear",true)
+button("Compare",true); assert(W.compare,W.analysisError); capture("Compare")
+for _,p in ipairs(W.compare) do assert(p.total.rep>=1600) end
+button("Use plan",true); assert(U.tab==3 and W.model.total.up==W.compare[1].total.up)
+button("Milestones",true); assert(W.milestones,W.analysisError); capture("Milestones")
+local goal=W.milestones[2]
+assert(goal.name=="Honored" and goal.goal==1600 and goal.total)
+local cost=goal.total.up
+button("Plan",true); assert(U.tab==3 and W.db.target=="Honored" and W.model.total.up==cost)
+button("Delivery",true); button("View",true); assert(U.zoneFocus)
+capture("Zone checklist"); button("All zones",true); assert(not U.zoneFocus)
+button("Shopping",true); capture("Shopping")
+local id=W.model.list[1].id
+local unrelated
+for _,x in ipairs(W.model.rows) do
+    if x.s.eligible and not W.char.selected[x.r.id] then unrelated=x.r.id; break end
+end
+W.char.prices[unrelated]=43210; W.refresh()
+assert(W.model.advisory and not W.model.changed)
+exported=nil; W.export(false); assert(exported)
+W.char.prices[id]=W.model.listByID[id].quote.value+1; W.refresh(); W.draw()
+assert(W.model.changed and W.model.listByID[id].warning=="Over plan")
+exported=nil; W.export(false); assert(not exported)
+button("Accept prices",true); assert(not W.model.changed)
+local paid=W.model.listByID[id].row.r.id
+assert(W.purchase(id,1,1234,true))
+W.refresh(); W.draw()
+assert(W.model.ctx.pending==1 and W.model.ctx.spent==1234 and W.model.listByID[id].buy==0)
+assert(W.model.opt.lock[paid] and not W.model.changed)
+stock[id]=(stock[id] or 0)+1
+fire("BAG_UPDATE_DELAYED"); flush(); assert(W.model.ctx.pending==0)
+button("Recalculate",true); assert(W.char.selected[paid])
+button("Shopping",true); button("Buy/craft",true); assert(U.craftID)
+local item=W.byID[U.craftID].item
+C_TradeSkillUI={GetAllRecipeIDs=function() return {12345} end,
+    GetRecipeInfo=function() return {learned=true} end,
+    GetRecipeSchematic=function() return {quantityMin=1,outputItemID=item,
+        reagentSlotSchematics={{quantityRequired=3,required=true,reagents={{itemID=511}}}}} end}
+fire("TRADE_SKILL_SHOW"); flush()
+assert(W.char.recipes[item]); capture("Crafting")
+button("Vendor",true); U.prompt.box:SetText("11s"); U.prompt.ok.scripts.OnClick()
+assert(W.char.vendor[511]==1100)
+C_TradeSkillUI=nil; button("< Back",true)
+fire("AUCTION_HOUSE_CLOSED"); flush()
+stock[284584]=2
+local money=130000
+GetMoney=function() return money end
+fire("PLAYER_ENTERING_WORLD"); flush()
+local n=W.db.obs.Journeyman.n
+money=money+1400; fire("PLAYER_MONEY"); flush(); assert(W.db.obs.Journeyman.n==n)
+stock[284584]=1; money=money+3700
+fire("BAG_UPDATE_DELAYED"); fire("PLAYER_MONEY"); flush()
+assert(W.db.obs.Journeyman.n==n and #W.pouches.queue==1)
+button("Settings",true); button("Confirm",true)
+assert(W.db.obs.Journeyman.n==n+1 and #W.pouches.queue==0)
+local hook
+C_Container={GetContainerItemID=function() return 284584 end,UseContainerItem=noop}
+hooksecurefunc=function(_,_,fn) hook=fn end
+W.pouches.install(); hook(0,1)
+stock[284584]=0; money=money+3400
+fire("PLAYER_MONEY"); fire("CHAT_MSG_MONEY"); fire("BAG_UPDATE_DELAYED"); flush()
+assert(W.db.obs.Journeyman.n==n+2 and #W.pouches.queue==0)
+C_Container=nil; hooksecurefunc=nil
+W.char.paid={}; W.refresh()
+
 for _,objective in ipairs(W.objectives) do
     print("Solving",objective,math.floor(collectgarbage("count")))
     W.db.objective=objective; W.char.budget=175000
@@ -130,7 +216,7 @@ for _,objective in ipairs(W.objectives) do
     assert(not W.job and W.report and W.model.total.up<=175000,objective)
 end
 W.open(""); assert(not W.visible())
-cb(); fire("BAG_UPDATE_DELAYED"); assert(#queue==0)
+cb(); fire("BAG_UPDATE_DELAYED"); flush(); assert(not W.job)
 faction="Horde"; Auctionator=nil; W.char=select(2,W.restore()); W.open("all"); flush()
 assert(W.model.known==0 and not W.char.completed[old.r.id] and W.model.ctx.info.id==2587)
 W.char.budget=100000; W.char.selected[264037]=true; W.refresh()
@@ -139,7 +225,7 @@ W.export(false); assert(W.status:find("Cannot verify budget"))
 W.char.budget=nil; W.char.selected[264037]=nil; W.refresh()
 for _,size in ipairs({{820,530},{1280,900}}) do
     U.frame:SetSize(size[1],size[2])
-    for i=1,5 do U.open(i); flush() end
+    for i=1,8 do U.open(i); flush(); capture("Tab "..i) end
     U.show(264011); U.returnToList()
 end
-print("Mock client passed: both factions, five views, details, 6 objectives, list export, turn-in, resize, no provider")
+print("Mock client passed: both factions, eight views, details, 6 objectives, list export, turn-in, resize, no provider")
